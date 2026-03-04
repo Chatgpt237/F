@@ -1,0 +1,148 @@
+version: "3.8"
+
+services:
+
+  model-runner:
+    image: local/model-runner:latest
+    container_name: model-runner
+    restart: unless-stopped
+    environment:
+      - MODEL_PATH=/models/legal-7b-q4.gguf
+      - MAX_VRAM_MB=6144
+      - ENABLE_CPU_OFFLOAD=true
+      - STREAMING=true
+    volumes:
+      - ./models:/models:ro
+      - ./logs/model:/var/log/model
+    deploy:
+      resources:
+        limits:
+          memory: 8g
+        reservations:
+          memory: 6g
+    device_requests:
+      - driver: nvidia
+        count: 1
+        capabilities: [gpu]
+    tmpfs:
+      - /tmp:rw,size=512m
+
+  api:
+    image: local/legal-api:latest
+    container_name: legal-api
+    restart: unless-stopped
+    depends_on:
+      - model-runner
+      - db
+      - faiss
+    environment:
+      - NODE_ENV=production
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./logs/api:/var/log/api
+    deploy:
+      resources:
+        limits:
+          memory: 1g
+        reservations:
+          memory: 512m
+
+  faiss:
+    image: local/faiss-index:latest
+    container_name: faiss
+    restart: unless-stopped
+    volumes:
+      - ./data/faiss:/data
+      - ./logs/faiss:/var/log/faiss
+    deploy:
+      resources:
+        limits:
+          memory: 3g
+        reservations:
+          memory: 1g
+
+  db:
+    image: local/sqlite-service:latest
+    container_name: local-db
+    restart: unless-stopped
+    volumes:
+      - ./data/db:/var/lib/db
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+
+  ui:
+    image: local/legal-ui:latest
+    container_name: legal-ui
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    volumes:
+      - ./ui:/usr/share/nginx/html:ro
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+
+  worker:
+    image: local/ingest-worker:latest
+    container_name: ingest-worker
+    restart: on-failure
+    depends_on:
+      - db
+      - faiss
+    volumes:
+      - ./uploads:/uploads
+      - ./logs/worker:/var/log/worker
+    deploy:
+      resources:
+        limits:
+          memory: 1g
+        reservations:
+          memory: 512m
+
+  backup:
+    image: local/backup-agent:latest
+    container_name: backup-agent
+    restart: "no"
+    environment:
+      - NAS_PATH=/mnt/nas/legal_backups
+      - ENCRYPT_BACKUPS=true
+    volumes:
+      - ./backups:/backups
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: prometheus
+    volumes:
+      - ./monitor/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitor/data:/prometheus
+    ports:
+      - "9090:9090"
+    deploy:
+      resources:
+        limits:
+          memory: 256m
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: grafana
+    ports:
+      - "3001:3000"
+    volumes:
+      - ./monitor/grafana:/var/lib/grafana
+    deploy:
+      resources:
+        limits:
+          memory: 256m
+
+volumes:
+  models:
+  uploads:
+  backups:

@@ -1,0 +1,5 @@
+{
+  "name": "React AI Starter",
+  "description": "A modern React application with Gemini AI integration and Express backend capabilities.",
+  "requestFramePermissions": []
+}
